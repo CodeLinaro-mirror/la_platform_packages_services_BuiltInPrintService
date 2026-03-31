@@ -325,7 +325,7 @@ class LocalPrintJob implements MdnsDiscovery.Listener, ConnectionListener,
         final Optional<LocalJobParams> params = mBackend.getFinalizedJobParams();
         // See MEDIA_UNKNOWN in jni/include/wprint_df_types.h
         final int mediaTypeUnknown = 99;
-        final int mediaType = (params.isEmpty()) ? mediaTypeUnknown : params.get().media_size;
+        final int mediaType = (params.isEmpty()) ? mediaTypeUnknown : params.get().media_type;
         StatsAsyncLogger.INSTANCE.PrintJob(mCapabilities.makeAndModel,
                                            isSecure,
                                            origin,
