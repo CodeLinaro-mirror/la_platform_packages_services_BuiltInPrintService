@@ -327,23 +327,19 @@ ipp_status_t get_PrinterState(http_t *http, char *printer_uri,
         LOGE("get_PrinterState(): response is null: ipp_status %d", ipp_status);
         printer_state_dyn->printer_status = PRINT_STATUS_UNABLE_TO_CONNECT;
         printer_state_dyn->printer_reasons[0] = PRINT_STATUS_UNABLE_TO_CONNECT;
-        if (com_android_bips_flags_mopria_26q2_fixes()) {
-            printer_state_dyn->printer_is_accepting_jobs = 0;
-        }
+        printer_state_dyn->printer_is_accepting_jobs = 0;
     } else {
         ipp_status = cupsLastError();
         LOGD("ipp CUPS last ERROR: %d, %s", ipp_status, ippErrorString(ipp_status));
         ipp_attribute_t *attrptr;
-        if (com_android_bips_flags_mopria_26q2_fixes()) {
-            if ((attrptr = ippFindAttribute(response, "printer-is-accepting-jobs",
-                                            IPP_TAG_BOOLEAN)) == NULL) {
-                printer_state_dyn->printer_is_accepting_jobs = 1;  // Assume true if not present
-                LOGD("get_PrinterState(): printer-is-accepting-jobs not found, assume true");
-            } else {
-                printer_state_dyn->printer_is_accepting_jobs = ippGetBoolean(attrptr, 0);
-                LOGD("get_PrinterState(): printer-is-accepting-jobs %u",
-                     printer_state_dyn->printer_is_accepting_jobs);
-            }
+        if ((attrptr = ippFindAttribute(response, "printer-is-accepting-jobs",
+                                        IPP_TAG_BOOLEAN)) == NULL) {
+            printer_state_dyn->printer_is_accepting_jobs = 1;  // Assume true if not present
+            LOGD("get_PrinterState(): printer-is-accepting-jobs not found, assume true");
+        } else {
+            printer_state_dyn->printer_is_accepting_jobs = ippGetBoolean(attrptr, 0);
+            LOGD("get_PrinterState(): printer-is-accepting-jobs %u",
+                 printer_state_dyn->printer_is_accepting_jobs);
         }
         get_PrinterStateReason(response, printer_state, printer_state_dyn);
         LOGD("get_PrinterState(): printer_state_dyn->printer_status: %d",
@@ -1537,26 +1533,14 @@ void parse_printerAttributes(ipp_t *response, printer_capabilities_t *capabiliti
         LOGD("pclm-compression-method-preferred=%s", ippGetString(attrptr, 0, NULL));
     }
 
-    if (com_android_bips_flags_mopria_26q2_fixes()) {
-        // can printer rotate back page for duplex jobs? (assume PWG and PCLm are similar)
-        capabilities->canRotateDuplexBackPage = 1;
-        if ((attrptr = ippFindAttribute(response, "pwg-raster-document-sheet-back", IPP_TAG_KEYWORD)) == NULL) {
-            attrptr = ippFindAttribute(response, "pclm-raster-back-side", IPP_TAG_KEYWORD);
-        }
-        if (attrptr != NULL && strcmp(ippGetString(attrptr, 0, NULL), "rotated") == 0) {
-            LOGD("Device needs print client to rotate the back side page for duplex jobs.");
-            capabilities->canRotateDuplexBackPage = 0;
-        }
-    } else {
-        // is device able to rotate back page for duplex jobs? (assume PCLM and PWG are similar)
+    // can printer rotate back page for duplex jobs? (assume PWG and PCLm are similar)
+    capabilities->canRotateDuplexBackPage = 1;
+    if ((attrptr = ippFindAttribute(response, "pwg-raster-document-sheet-back", IPP_TAG_KEYWORD)) == NULL) {
+        attrptr = ippFindAttribute(response, "pclm-raster-back-side", IPP_TAG_KEYWORD);
+    }
+    if (attrptr != NULL && strcmp(ippGetString(attrptr, 0, NULL), "rotated") == 0) {
+        LOGD("Device needs print client to rotate the back side page for duplex jobs.");
         capabilities->canRotateDuplexBackPage = 0;
-        if ((attrptr = ippFindAttribute(response, "pclm-raster-back-side", IPP_TAG_KEYWORD)) == NULL) {
-            attrptr = ippFindAttribute(response, "pwg-raster-document-sheet-back", IPP_TAG_KEYWORD);
-        }
-        if (attrptr != NULL && strcmp(ippGetString(attrptr, 0, NULL), "rotated") != 0) {
-            LOGD("Device can rotate back page for duplex jobs.");
-            capabilities->canRotateDuplexBackPage = 1;
-        }
     }
 
     // look for full-bleed supported by looking for 0 on all margins
@@ -1627,8 +1611,7 @@ void parse_printerAttributes(ipp_t *response, printer_capabilities_t *capabiliti
 
     // Determine page order, logic as per
     // https://ftp.pwg.org/pub/pwg/candidates/cs-ippnodriver20-20230301-5100.13.pdf Sec 6.6.10
-    if (com_android_bips_flags_mopria_26q2_fixes() &&
-            default_bin && bins_supported && output_trays) {
+    if (default_bin && bins_supported && output_trays) {
         const char* default_bin_value = ippGetString(default_bin, 0, NULL);
         for (i = 0; i < ippGetCount(bins_supported); i++) {
             if (strcmp(default_bin_value,

@@ -14,13 +14,3 @@ flag {
     description: "Enable extra debug logging by checking a runtime system property."
     bug: "397418860"
 }
-
-flag {
-    name: "mopria_26q2_fixes"
-    namespace: "printing"
-    description: "Mopria-provided bug fixes for 26Q2 release."
-    bug: "470364937"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}

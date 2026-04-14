@@ -383,7 +383,7 @@ class LocalPrintJob implements MdnsDiscovery.Listener, ConnectionListener,
                         // Job failed
                         reportPrintJob(BackendConstants.JOB_DONE_ERROR);
                         String errorMessage =
-                                (Flags.mopria26q2Fixes() && jobStatus.getBlockedReasonId() > 0)
+                                (jobStatus.getBlockedReasonId() > 0)
                                         ? mPrintService.getString(jobStatus.getBlockedReasonId())
                                         : null;
                         finish(false, errorMessage);
