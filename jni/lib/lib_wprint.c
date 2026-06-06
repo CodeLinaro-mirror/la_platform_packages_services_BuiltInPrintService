@@ -54,7 +54,7 @@
 /* As expected by target devices */
 #define USERAGENT_PREFIX "wPrintAndroid"
 
-#define USE_PWG_OVER_PCLM 0
+#define USE_PWG_OVER_PCLM 1
 
 #if (USE_PWG_OVER_PCLM != 0)
 #define _DEFAULT_PRINT_FORMAT  PRINT_FORMAT_PWG
@@ -133,7 +133,7 @@ typedef struct {
 typedef struct {
     wJob_t job_handle;
     _job_state_t job_state;
-    unsigned int blocked_reasons;
+    unsigned long long blocked_reasons;
     wprint_status_cb_t cb_fn;
     char *printer_addr;
     port_t port_num;
@@ -528,7 +528,7 @@ static int _stop_status_thread(_job_queue_t *jq) {
  * Helper function to send job status callbacks to wprintJNI
  */
 static void _send_status_callback(_job_queue_t *jq, wprint_job_callback_params_t cb_param,
-                                  int state, unsigned int blocked_reasons, int job_done_result) {
+                                  int state, unsigned long long blocked_reasons, int job_done_result) {
     if (jq->cb_fn) {
         cb_param.id = WPRINT_CB_PARAM_JOB_STATE;
         cb_param.param.state = state;
@@ -542,11 +542,12 @@ static void _send_status_callback(_job_queue_t *jq, wprint_job_callback_params_t
  * Handles a new status message from the printer. Based on the status of wprint and the printer,
  * this function will start/end a job, send another page, or return blocking errors.
  */
-static void _job_status_callback(const printer_state_dyn_t *new_status,
+static void _printer_status_callback(const printer_state_dyn_t *new_status,
         const printer_state_dyn_t *old_status, void *param) {
     wprint_job_callback_params_t cb_param;
     _job_queue_t *jq = (_job_queue_t *) param;
-    unsigned int i, blocked_reasons;
+    unsigned int i;
+    unsigned long long blocked_reasons;
     print_status_t statusnew, statusold;
 
     statusnew = new_status->printer_status & ~PRINTER_IDLE_BIT;
@@ -554,14 +555,14 @@ static void _job_status_callback(const printer_state_dyn_t *new_status,
     cb_param.certificate = jq->certificate;
     cb_param.certificate_len = jq->certificate_len;
 
-    LOGD("_job_status_callback(): current printer state: %d", statusnew);
+    LOGD("_printer_status_callback(): current printer state: %d", statusnew);
     blocked_reasons = 0;
     for (i = 0; i <= PRINT_STATUS_MAX_STATE; i++) {
         if (new_status->printer_reasons[i] == PRINT_STATUS_MAX_STATE) {
             break;
         }
-        LOGD("_job_status_callback(): blocking reason %d: %d", i, new_status->printer_reasons[i]);
-        blocked_reasons |= (1 << new_status->printer_reasons[i]);
+        LOGD("_printer_status_callback(): blocking reason %d: %d", i, new_status->printer_reasons[i]);
+        blocked_reasons |= (LONG_ONE << new_status->printer_reasons[i]);
     }
 
     switch (statusnew) {
@@ -590,18 +591,15 @@ static void _job_status_callback(const printer_state_dyn_t *new_status,
             break;
 
         case PRINT_STATUS_PRINTING:
-            // print job is unblocked but job-id is not generated
-            if (new_status->job_id == -1) {
-                sem_post(&_job_start_wait_sem);
-                _lock();
-                if ((jq->job_state != JOB_STATE_RUNNING) ||
-                    (jq->blocked_reasons != blocked_reasons)) {
-                    jq->job_state = JOB_STATE_RUNNING;
-                    jq->blocked_reasons = blocked_reasons;
-                    _send_status_callback(jq, cb_param, JOB_RUNNING, jq->blocked_reasons, OK);
-                }
-                _unlock();
+            sem_post(&_job_start_wait_sem);
+            _lock();
+            if ((jq->job_state != JOB_STATE_RUNNING) ||
+                (jq->blocked_reasons != blocked_reasons)) {
+                jq->job_state = JOB_STATE_RUNNING;
+                jq->blocked_reasons = blocked_reasons;
+                _send_status_callback(jq, cb_param, JOB_RUNNING, jq->blocked_reasons, OK);
             }
+            _unlock();
             break;
 
         /* all is well, handled in job status */
@@ -618,10 +616,7 @@ static void _job_status_callback(const printer_state_dyn_t *new_status,
             if ((jq->job_state != JOB_STATE_BLOCKED) || (jq->blocked_reasons != blocked_reasons)) {
                 jq->job_state = JOB_STATE_BLOCKED;
                 jq->blocked_reasons = blocked_reasons;
-                // print job is blocked at the initial stage and job-id is not generated
-                if (new_status->job_id == -1) {
-                    _send_status_callback(jq, cb_param, JOB_BLOCKED, blocked_reasons, OK);
-                }
+                _send_status_callback(jq, cb_param, JOB_BLOCKED, blocked_reasons, OK);
             }
             _unlock();
             break;
@@ -668,7 +663,8 @@ static void _print_job_state_callback(const job_state_dyn_t *new_state, void *pa
             sem_post(&_job_start_wait_sem);
             // clear errors
             _lock();
-            if (jq->job_state != JOB_STATE_RUNNING) {
+            // Do not resume printing in blocked state, handled by printer-state callbacks
+            if (jq->job_state != JOB_STATE_RUNNING && jq->job_state != JOB_STATE_BLOCKED) {
                 jq->job_state = JOB_STATE_RUNNING;
                 _send_status_callback(jq, cb_param, JOB_RUNNING, 0, OK);
             }
@@ -713,7 +709,7 @@ static void _print_job_state_callback(const job_state_dyn_t *new_state, void *pa
 
 static void *_job_status_thread(void *param) {
     _job_queue_t *jq = (_job_queue_t *) param;
-    (jq->status_ifc->start)(jq->status_ifc, _job_status_callback, _print_job_state_callback, param);
+    (jq->status_ifc->start)(jq->status_ifc, _printer_status_callback, _print_job_state_callback, param);
     return NULL;
 }
 
@@ -833,6 +829,30 @@ static void _initialize_status_ifc(_job_queue_t *jq) {
 }
 
 /*
+ * Check printer's current blocked reasons and updates the job state.
+ */
+static void update_job_blocked_state(_job_queue_t *jq, printer_state_dyn_t printer_state,
+                                     wprint_job_callback_params_t cb_param) {
+    int i;
+    int blocked_reasons = 0;
+    for (i = 0; i <= PRINT_STATUS_MAX_STATE; i++) {
+        if (printer_state.printer_reasons[i] == PRINT_STATUS_MAX_STATE) {
+            break;
+        }
+        blocked_reasons |= (LONG_ONE << printer_state.printer_reasons[i]);
+    }
+    if (blocked_reasons == 0) {
+        blocked_reasons |= BLOCKED_REASONS_PRINTER_BUSY;
+    }
+    if ((jq->job_state != JOB_STATE_BLOCKED)
+        || (jq->blocked_reasons != blocked_reasons)) {
+        jq->job_state = JOB_STATE_BLOCKED;
+        jq->blocked_reasons = blocked_reasons;
+        _send_status_callback(jq, cb_param, JOB_BLOCKED, blocked_reasons, OK);
+    }
+}
+
+/*
  * Runs a print job. Contains logic for what to do given different printer statuses.
  */
 static void *_job_thread(void *param) {
@@ -901,16 +921,29 @@ static void *_job_thread(void *param) {
 
                     // Presume we found an idle state
                     idle = true;
-                    if (status == PRINT_STATUS_IDLE) {
+                    if (retry > MAX_IDLE_WAIT) {
+                        jq->blocked_reasons |= BLOCKED_REASONS_PRINTER_BUSY;
+                    } else if (!printer_state.printer_is_accepting_jobs) {
+                        // Printer is not accepting jobs, check block reasons and poll again
+                        update_job_blocked_state(jq, printer_state, cb_param);
+                        idle = false;
+                        _unlock();
+                        sleep(1);
+                        _lock();
+                        retry++;
+                    } else if (status == PRINT_STATUS_IDLE) {
                         printer_state.printer_status = PRINT_STATUS_IDLE;
                         jq->blocked_reasons = 0;
                     } else if (status == PRINT_STATUS_UNKNOWN
-                            && printer_state.printer_reasons[0] == PRINT_STATUS_UNKNOWN) {
+                               && printer_state.printer_reasons[0] == PRINT_STATUS_UNKNOWN) {
                         // no status available, break out and hope for the best
                         printer_state.printer_status = PRINT_STATUS_IDLE;
-                    } else if ((status == PRINT_STATUS_UNKNOWN || status == PRINT_STATUS_SVC_REQUEST)
-                            && ((printer_state.printer_reasons[0] == PRINT_STATUS_UNABLE_TO_CONNECT)
-                                || (printer_state.printer_reasons[0] == PRINT_STATUS_OFFLINE))) {
+                    } else if ((status == PRINT_STATUS_UNKNOWN ||
+                                status == PRINT_STATUS_SVC_REQUEST)
+                               && ((printer_state.printer_reasons[0] ==
+                                    PRINT_STATUS_UNABLE_TO_CONNECT)
+                                   || (printer_state.printer_reasons[0] ==
+                                       PRINT_STATUS_OFFLINE))) {
                         if (_is_certificate_allowed(jq)) {
                             LOGD("%s: Received an Unable to Connect message", __func__);
                             jq->blocked_reasons = BLOCKED_REASON_UNABLE_TO_CONNECT;
@@ -920,30 +953,12 @@ static void *_job_thread(void *param) {
                         }
                     } else if (printer_state.printer_status & PRINTER_IDLE_BIT) {
                         LOGD("%s: printer blocked but appears to be in an idle state. "
-                                "Allowing job to proceed", __func__);
+                             "Allowing job to proceed", __func__);
                         printer_state.printer_status = PRINT_STATUS_IDLE;
-                    } else if (retry >= MAX_IDLE_WAIT) {
-                        jq->blocked_reasons |= BLOCKED_REASONS_PRINTER_BUSY;
                     } else if (!jq->job_params.cancelled) {
                         // Printer still appears busy, so stay in loop, notify, and poll again.
                         idle = false;
-                        int blocked_reasons = 0;
-                        for (i = 0; i <= PRINT_STATUS_MAX_STATE; i++) {
-                            if (printer_state.printer_reasons[i] == PRINT_STATUS_MAX_STATE) {
-                                break;
-                            }
-                            blocked_reasons |= (LONG_ONE << printer_state.printer_reasons[i]);
-                        }
-                        if (blocked_reasons == 0) {
-                            blocked_reasons |= BLOCKED_REASONS_PRINTER_BUSY;
-                        }
-
-                        if ((jq->job_state != JOB_STATE_BLOCKED)
-                                || (jq->blocked_reasons != blocked_reasons)) {
-                            jq->job_state = JOB_STATE_BLOCKED;
-                            jq->blocked_reasons = blocked_reasons;
-                            _send_status_callback(jq, cb_param, JOB_BLOCKED, blocked_reasons, OK);
-                        }
+                        update_job_blocked_state(jq, printer_state, cb_param);
                         _unlock();
                         sleep(1);
                         _lock();
@@ -1057,6 +1072,11 @@ static void *_job_thread(void *param) {
                                 job_result = ERROR;
                                 break;
                             }
+                        }
+                        if (jq->job_state == JOB_STATE_ERROR) {
+                            LOGE("_job_thread(): job is in error state, blocked reasons: %d,"
+                                 "bailing out", jq->blocked_reasons);
+                            break;
                         }
 
                         /* take empty filename as cue to break out of the loop
@@ -1217,6 +1237,11 @@ static void *_job_thread(void *param) {
                             job_result = ERROR;
                             break;
                         }
+                    }
+                    if (jq->job_state == JOB_STATE_ERROR) {
+                        LOGE("_job_thread(): job is in error state, blocked reasons: %d,"
+                             "bailing out", jq->blocked_reasons);
+                        break;
                     }
 
                     jq->job_state = JOB_STATE_RUNNING;
@@ -1679,6 +1704,7 @@ status_t wprintGetCapabilities(const wprint_connect_info_t *connect_info,
         for (index = 0; index < printer_cap->numSupportedResolutions; index++) {
             LOGD("\t (%d dpi)", printer_cap->supportedResolutions[index]);
         }
+        LOGD("\tprint_wfds: %s", printer_cap->print_wfds);
     }
     LOGD("wprintGetCapabilities: Exit");
     return result;
@@ -2418,6 +2444,6 @@ bool wprintBlankPageForPclm(const wprint_job_params_t *job_params,
 bool wprintBlankPageForPwg(const wprint_job_params_t *job_params,
         const printer_capabilities_t *printer_cap) {
     return ((job_params->job_pages_per_set % 2) && (job_params->duplex != DUPLEX_MODE_NONE) &&
-            !(printer_cap->jobPagesPerSetSupported &&
-                    strcmp(job_params->print_format, PRINT_FORMAT_PWG) == 0));
+            (strcmp(job_params->print_format, PRINT_FORMAT_PWG) == 0) &&
+            ((job_params->num_copies == 1) || !printer_cap->jobPagesPerSetSupported));
 }

@@ -64,8 +64,6 @@ static jfieldID _LocalJobParamsField__document_scaling;
 static jfieldID _LocalJobParamsField__job_name;
 static jfieldID _LocalJobParamsField__job_originating_user_name;
 static jfieldID _LocalJobParamsField__pdf_render_resolution;
-static jfieldID _LocalJobParamsField__source_width;
-static jfieldID _LocalJobParamsField__source_height;
 static jfieldID _LocalJobParamsField__shared_photo;
 static jfieldID _LocalJobParamsField__print_at_scale;
 
@@ -89,6 +87,7 @@ static jfieldID _LocalPrinterCapabilitiesField__supportedMediaSizes;
 static jfieldID _LocalPrinterCapabilitiesField__nativeData;
 static jfieldID _LocalPrinterCapabilitiesField__certificate;
 static jfieldID _LocalPrinterCapabilitiesField__mediaReadySizes;
+static jfieldID _LocalPrinterCapabilitiesField__print_wfds;
 static jfieldID _LocalPrinterCapabilitiesField__mopriaCertified;
 static jfieldID _LocalPrinterCapabilitiesField__markerNames;
 static jfieldID _LocalPrinterCapabilitiesField__markerTypes;
@@ -556,10 +555,6 @@ static void _initJNI(JNIEnv *env, jobject callbackReceiver, jstring fakeDir) {
             env, _LocalJobParamsClass, "job_originating_user_name", "Ljava/lang/String;");
     _LocalJobParamsField__pdf_render_resolution = (*env)->GetFieldID(env, _LocalJobParamsClass,
             "pdf_render_resolution", "I");
-    _LocalJobParamsField__source_width = (*env)->GetFieldID(env, _LocalJobParamsClass,
-                                                            "source_width", "F");
-    _LocalJobParamsField__source_height = (*env)->GetFieldID(env, _LocalJobParamsClass,
-                                                             "source_height", "F");
 
     // fill out static accessors for LocalPrinterCapabilities
     _LocalPrinterCapabilitiesClass = (jclass) (*env)->NewGlobalRef(env, (*env)->FindClass(
@@ -604,6 +599,8 @@ static void _initJNI(JNIEnv *env, jobject callbackReceiver, jstring fakeDir) {
             env, _LocalPrinterCapabilitiesClass, "certificate", "[B");
     _LocalPrinterCapabilitiesField__mediaReadySizes = (*env)->GetFieldID(
             env, _LocalPrinterCapabilitiesClass, "mediaReadySizes", "[I");
+    _LocalPrinterCapabilitiesField__print_wfds = (*env)->GetFieldID(
+            env, _LocalPrinterCapabilitiesClass, "printWfds", "Ljava/lang/String;");
     _LocalPrinterCapabilitiesField__markerNames = (*env)->GetFieldID(
             env, _LocalPrinterCapabilitiesClass, "markerNames", "[Ljava/lang/String;");
     _LocalPrinterCapabilitiesField__markerTypes = (*env)->GetFieldID(
@@ -621,13 +618,11 @@ static void _initJNI(JNIEnv *env, jobject callbackReceiver, jstring fakeDir) {
     _LocalPrinterCapabilitiesField__mPrinterIconUris = (*env)->GetFieldID(
             env, _LocalPrinterCapabilitiesClass, "mPrinterIconUris", "[Ljava/lang/String;");
 
-    if (com_android_bips_flags_printer_info_details()) {
-        _WPrintPrinterStatusMonitorClass = (jclass) (*env)->NewGlobalRef(env, (*env)->
-                FindClass(env, "com/android/bips/jni/PrinterStatusMonitor"));
-        _WPrintPrinterStatusMonitorMethod__callbackReceiver = (*env)->
-                GetMethodID(env, _WPrintPrinterStatusMonitorClass, "callbackReceiver",
-                            "(Lcom/android/bips/jni/JobCallbackParams;)V");
-    }
+    _WPrintPrinterStatusMonitorClass = (jclass) (*env)->NewGlobalRef(env, (*env)->
+            FindClass(env, "com/android/bips/jni/PrinterStatusMonitor"));
+    _WPrintPrinterStatusMonitorMethod__callbackReceiver = (*env)->
+            GetMethodID(env, _WPrintPrinterStatusMonitorClass, "callbackReceiver",
+                        "(Lcom/android/bips/jni/JobCallbackParams;)V");
 
     _JobCallbackParamsClass = (jclass) (*env)->NewGlobalRef(env, (*env)->FindClass(
             env, "com/android/bips/jni/JobCallbackParams"));
@@ -958,6 +953,8 @@ static int _convertPrinterCaps_to_Java(JNIEnv *env, jobject javaPrinterCaps,
             wprintPrinterCaps->uuid);
     stringToJava(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__location,
             wprintPrinterCaps->location);
+    stringToJava(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__print_wfds,
+                 wprintPrinterCaps->print_wfds);
     if (com_android_bips_flags_printing_telemetry()) {
       stringToJava(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__makeAndModel,
             // make represents make and model.
@@ -995,97 +992,95 @@ static int _convertPrinterCaps_to_Java(JNIEnv *env, jobject javaPrinterCaps,
         }
     }
 
-    if (com_android_bips_flags_printer_info_details()) {
-        stringToJava(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__mopriaCertified,
-                     wprintPrinterCaps->certification);
+    stringToJava(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__mopriaCertified,
+                 wprintPrinterCaps->certification);
 
-        jstring jStr;
-        jobjectArray jPrinterIconArray =
-                (jobjectArray) (*env)->NewObjectArray(env, wprintPrinterCaps->num_printer_icons,
-                                                      (*env)->FindClass(env, "java/lang/String"),
-                                                      (*env)->NewStringUTF(env, ""));
-        for (index = 0; index < wprintPrinterCaps->num_printer_icons; index++) {
-            jStr = (*env)->NewStringUTF(env, wprintPrinterCaps->printer_icons[index]);
-            (*env)->SetObjectArrayElement(env, jPrinterIconArray, index, jStr);
-        }
-
-        (*env)->SetObjectField(env, javaPrinterCaps,
-                               _LocalPrinterCapabilitiesField__mPrinterIconUris,
-                               jPrinterIconArray);
-
-        jobjectArray jMarkerTypesArray =
-                (jobjectArray) (*env)->NewObjectArray(env, wprintPrinterCaps->marker_levels_count,
-                                                      (*env)->FindClass(env, "java/lang/String"),
-                                                      (*env)->NewStringUTF(env, ""));
-        for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
-            jStr = (*env)->NewStringUTF(env, wprintPrinterCaps->marker_types[index]);
-            (*env)->SetObjectArrayElement(env, jMarkerTypesArray, index, jStr);
-        }
-        (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerTypes,
-                               jMarkerTypesArray);
-
-        jobjectArray jMarkerNamesArray =
-                (jobjectArray) (*env)->NewObjectArray(env, wprintPrinterCaps->marker_levels_count,
-                                                      (*env)->FindClass(env, "java/lang/String"),
-                                                      (*env)->NewStringUTF(env, ""));
-        for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
-            jStr = (*env)->NewStringUTF(env, wprintPrinterCaps->marker_names[index]);
-            (*env)->SetObjectArrayElement(env, jMarkerNamesArray, index, jStr);
-        }
-        (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerNames,
-                               jMarkerNamesArray);
-
-        jobjectArray jMarkerColorsArray =
-                (jobjectArray) (*env)->NewObjectArray(env, wprintPrinterCaps->marker_levels_count,
-                                                      (*env)->FindClass(env, "java/lang/String"),
-                                                      (*env)->NewStringUTF(env, ""));
-        for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
-            jStr = (*env)->NewStringUTF(env, wprintPrinterCaps->marker_colors[index]);
-            (*env)->SetObjectArrayElement(env, jMarkerColorsArray, index, jStr);
-        }
-        (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerColors,
-                               jMarkerColorsArray);
-
-        intArray = (*env)->NewIntArray(env, wprintPrinterCaps->marker_levels_count);
-        intArrayPtr = (*env)->GetIntArrayElements(env, intArray, NULL);
-        for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
-            intArrayPtr[index] = (int) wprintPrinterCaps->marker_levels[index];
-        }
-        (*env)->ReleaseIntArrayElements(env, intArray, intArrayPtr, 0);
-        (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerLevel,
-                               intArray);
-        (*env)->DeleteLocalRef(env, intArray);
-
-        intArray = (*env)->NewIntArray(env, wprintPrinterCaps->marker_levels_count);
-        intArrayPtr = (*env)->GetIntArrayElements(env, intArray, NULL);
-        for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
-            intArrayPtr[index] = (int) wprintPrinterCaps->marker_low_levels[index];
-        }
-        (*env)->ReleaseIntArrayElements(env, intArray, intArrayPtr, 0);
-        (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerLowLevel,
-                               intArray);
-        (*env)->DeleteLocalRef(env, intArray);
-
-        intArray = (*env)->NewIntArray(env, wprintPrinterCaps->marker_levels_count);
-        intArrayPtr = (*env)->GetIntArrayElements(env, intArray, NULL);
-        for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
-            intArrayPtr[index] = (int) wprintPrinterCaps->marker_high_levels[index];
-        }
-        (*env)->ReleaseIntArrayElements(env, intArray, intArrayPtr, 0);
-        (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerHighLevel,
-                               intArray);
-        (*env)->DeleteLocalRef(env, intArray);
-
-        intArray = (*env)->NewIntArray(env, wprintPrinterCaps->numSupportedMediaReadySizes);
-        intArrayPtr = (*env)->GetIntArrayElements(env, intArray, NULL);
-        for (index = 0; index < wprintPrinterCaps->numSupportedMediaReadySizes; index++) {
-            intArrayPtr[index] = (int) wprintPrinterCaps->supportedMediaReadySizes[index];
-        }
-        (*env)->ReleaseIntArrayElements(env, intArray, intArrayPtr, 0);
-        (*env)->SetObjectField(env, javaPrinterCaps,
-                               _LocalPrinterCapabilitiesField__mediaReadySizes, intArray);
-        (*env)->DeleteLocalRef(env, intArray);
+    jstring jStr;
+    jobjectArray jPrinterIconArray =
+            (jobjectArray) (*env)->NewObjectArray(env, wprintPrinterCaps->num_printer_icons,
+                                                  (*env)->FindClass(env, "java/lang/String"),
+                                                  (*env)->NewStringUTF(env, ""));
+    for (index = 0; index < wprintPrinterCaps->num_printer_icons; index++) {
+        jStr = (*env)->NewStringUTF(env, wprintPrinterCaps->printer_icons[index]);
+        (*env)->SetObjectArrayElement(env, jPrinterIconArray, index, jStr);
     }
+
+    (*env)->SetObjectField(env, javaPrinterCaps,
+                           _LocalPrinterCapabilitiesField__mPrinterIconUris,
+                           jPrinterIconArray);
+
+    jobjectArray jMarkerTypesArray =
+            (jobjectArray) (*env)->NewObjectArray(env, wprintPrinterCaps->marker_levels_count,
+                                                  (*env)->FindClass(env, "java/lang/String"),
+                                                  (*env)->NewStringUTF(env, ""));
+    for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
+        jStr = (*env)->NewStringUTF(env, wprintPrinterCaps->marker_types[index]);
+        (*env)->SetObjectArrayElement(env, jMarkerTypesArray, index, jStr);
+    }
+    (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerTypes,
+                           jMarkerTypesArray);
+
+    jobjectArray jMarkerNamesArray =
+            (jobjectArray) (*env)->NewObjectArray(env, wprintPrinterCaps->marker_levels_count,
+                                                  (*env)->FindClass(env, "java/lang/String"),
+                                                  (*env)->NewStringUTF(env, ""));
+    for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
+        jStr = (*env)->NewStringUTF(env, wprintPrinterCaps->marker_names[index]);
+        (*env)->SetObjectArrayElement(env, jMarkerNamesArray, index, jStr);
+    }
+    (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerNames,
+                           jMarkerNamesArray);
+
+    jobjectArray jMarkerColorsArray =
+            (jobjectArray) (*env)->NewObjectArray(env, wprintPrinterCaps->marker_levels_count,
+                                                  (*env)->FindClass(env, "java/lang/String"),
+                                                  (*env)->NewStringUTF(env, ""));
+    for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
+        jStr = (*env)->NewStringUTF(env, wprintPrinterCaps->marker_colors[index]);
+        (*env)->SetObjectArrayElement(env, jMarkerColorsArray, index, jStr);
+    }
+    (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerColors,
+                           jMarkerColorsArray);
+
+    intArray = (*env)->NewIntArray(env, wprintPrinterCaps->marker_levels_count);
+    intArrayPtr = (*env)->GetIntArrayElements(env, intArray, NULL);
+    for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
+        intArrayPtr[index] = (int) wprintPrinterCaps->marker_levels[index];
+    }
+    (*env)->ReleaseIntArrayElements(env, intArray, intArrayPtr, 0);
+    (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerLevel,
+                           intArray);
+    (*env)->DeleteLocalRef(env, intArray);
+
+    intArray = (*env)->NewIntArray(env, wprintPrinterCaps->marker_levels_count);
+    intArrayPtr = (*env)->GetIntArrayElements(env, intArray, NULL);
+    for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
+        intArrayPtr[index] = (int) wprintPrinterCaps->marker_low_levels[index];
+    }
+    (*env)->ReleaseIntArrayElements(env, intArray, intArrayPtr, 0);
+    (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerLowLevel,
+                           intArray);
+    (*env)->DeleteLocalRef(env, intArray);
+
+    intArray = (*env)->NewIntArray(env, wprintPrinterCaps->marker_levels_count);
+    intArrayPtr = (*env)->GetIntArrayElements(env, intArray, NULL);
+    for (index = 0; index < wprintPrinterCaps->marker_levels_count; index++) {
+        intArrayPtr[index] = (int) wprintPrinterCaps->marker_high_levels[index];
+    }
+    (*env)->ReleaseIntArrayElements(env, intArray, intArrayPtr, 0);
+    (*env)->SetObjectField(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__markerHighLevel,
+                           intArray);
+    (*env)->DeleteLocalRef(env, intArray);
+
+    intArray = (*env)->NewIntArray(env, wprintPrinterCaps->numSupportedMediaReadySizes);
+    intArrayPtr = (*env)->GetIntArrayElements(env, intArray, NULL);
+    for (index = 0; index < wprintPrinterCaps->numSupportedMediaReadySizes; index++) {
+        intArrayPtr[index] = (int) wprintPrinterCaps->supportedMediaReadySizes[index];
+    }
+    (*env)->ReleaseIntArrayElements(env, intArray, intArrayPtr, 0);
+    (*env)->SetObjectField(env, javaPrinterCaps,
+                           _LocalPrinterCapabilitiesField__mediaReadySizes, intArray);
+    (*env)->DeleteLocalRef(env, intArray);
 
     return OK;
 }
@@ -1151,10 +1146,6 @@ static int _convertJobParams_to_C(JNIEnv *env, jobject javaJobParams,
             env, javaJobParams, _LocalJobParamsField__job_margin_right);
     wprintJobParams->job_bottom_margin = (float) (*env)->GetFloatField(
             env, javaJobParams, _LocalJobParamsField__job_margin_bottom);
-    wprintJobParams->source_height = (float) (*env)->GetFloatField(
-            env, javaJobParams, _LocalJobParamsField__source_height);
-    wprintJobParams->source_width = (float) (*env)->GetFloatField(
-            env, javaJobParams, _LocalJobParamsField__source_width);
     wprintJobParams->print_at_scale = (bool) (*env)->GetBooleanField(env, javaJobParams,
             _LocalJobParamsField__print_at_scale);
 
@@ -1343,10 +1334,6 @@ static int _covertJobParams_to_Java(JNIEnv *env, jobject javaJobParams,
             wprintJobParams->job_right_margin);
     (*env)->SetFloatField(env, javaJobParams, _LocalJobParamsField__job_margin_bottom,
             wprintJobParams->job_bottom_margin);
-    (*env)->SetFloatField(env, javaJobParams, _LocalJobParamsField__source_width,
-            wprintJobParams->source_width);
-    (*env)->SetFloatField(env, javaJobParams, _LocalJobParamsField__source_height,
-            wprintJobParams->source_height);
 
     return OK;
 }
@@ -1789,7 +1776,7 @@ static void _wprint_callback_fn(wJob_t job_handle, void *param) {
         }
 
         for (count = i = 0; i < max_value_reasons; i++) {
-            if (cb_param->blocked_reasons & (1 << i)) {
+            if (cb_param->blocked_reasons & (LONG_ONE << i)) {
                 count++;
             }
         }

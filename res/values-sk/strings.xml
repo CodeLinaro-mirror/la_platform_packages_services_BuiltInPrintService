@@ -60,8 +60,9 @@
     <string name="forget" msgid="892068061425802502">"Zabudnúť"</string>
     <string name="connects_via_wifi_direct" msgid="652300632780158437">"Pripája sa prostredníctvom rozhrania Wi-Fi Direct"</string>
     <string name="connects_via_network" msgid="5990041581556733898">"Pripája sa prostredníctvom aktuálnej siete na adrese IP – <xliff:g id="IP_ADDRESS">%1$s</xliff:g>"</string>
-    <string name="recommendation_summary" msgid="2979700524954307566">"Predvolená tlačová služba poskytuje základné možnosti. Ďalšie možnosti tejto tlačiarne môžu byť k dispozícii v inej tlačovej službe."</string>
+    <string name="recommendation_summary" msgid="6005124008945335822">"Predvolená tlačová služba poskytuje základné možnosti. Ďalšie tlačové služby ponúkajú rozšírené možnosti."</string>
     <string name="recommendations_heading" msgid="5609754983795588470">"Odporúčané služby"</string>
+    <string name="recommendation_link" msgid="8702939483024020023">"Ďalšie tlačové služby"</string>
     <string name="recommendation_install_summary" msgid="374785283809791669">"Vyberte a nainštalujte"</string>
     <string name="recommendation_enable_summary" msgid="3500907868251326224">"Vyberte a povoľte"</string>
     <string name="recommendation_manage" msgid="6861960243377871340">"Spravovať služby"</string>
@@ -76,4 +77,28 @@
     <string name="wifi_direct_permission_rationale" msgid="4671416845852665202">"Služba štandardnej tlače potrebuje na nájdenie tlačiarní v okolí povolenie pre zariadenia v okolí."</string>
     <string name="fix" msgid="7784394272611365393">"Kontrola povolení"</string>
     <string name="print" msgid="7851318072404916362">"Tlač"</string>
+    <string name="yes" msgid="8146135396781327533">"Áno"</string>
+    <string name="unknown" msgid="9141700614096334947">"Neznáme"</string>
+    <string name="printer_name" msgid="518518465578369850">"Názov tlačiarne"</string>
+    <string name="status" msgid="7895525662471923742">"Stav"</string>
+    <string name="media_ready" msgid="8259402637635303256">"Veľkosti vkladaného papiera"</string>
+    <string name="supply_levels" msgid="3292306109407433125">"Úrovne zásob"</string>
+    <string name="information" msgid="894176958646461459">"Informácia"</string>
+    <string name="printer_ready" msgid="6343136701327532305">"Pripravené"</string>
+    <string name="printer_state__printing" msgid="7991962306019119834">"Tlač"</string>
+    <string name="printer_state__offline" msgid="2381616555357221771">"Offline"</string>
+    <string name="printer_state__check_printer" msgid="882936062938150000">"Kontrola tlačiarne"</string>
+    <string name="marker_level_cyan" msgid="5726099418534404112">"Azúrová. %1$d %%"</string>
+    <string name="marker_level_magenta" msgid="3221219396554669048">"Purpurová. %1$d %%"</string>
+    <string name="marker_level_yellow" msgid="4648577001843680880">"Žltá. %1$d %%"</string>
+    <string name="marker_level_black" msgid="4206328790507150925">"Čierna. %1$d %%"</string>
+    <string name="marker_level_red" msgid="3907122722653274794">"Červená. %1$d %%"</string>
+    <string name="marker_level_green" msgid="2532882384172262884">"Zelená. %1$d %%"</string>
+    <string name="marker_level_blue" msgid="6696226663941024544">"Modrá. %1$d %%"</string>
+    <string name="marker_level_ltgray" msgid="7833155421911775625">"Svetlosivá. %1$d %%"</string>
+    <string name="marker_level_dkgray" msgid="7337253190239376395">"Tmavosivá. %1$d %%"</string>
+    <string name="marker_level_ltcyan" msgid="558183623562750614">"Svetloazúrová. %1$d%%"</string>
+    <string name="marker_level_ltmagenta" msgid="3211040937246650422">"Svetlopurpurová. %1$d %%"</string>
+    <string name="marker_level_violet" msgid="863148315069042084">"Fialová. %1$d %%"</string>
+    <string name="marker_level_custom" msgid="346068151037269985">"Vlastná farba #%1$02X%2$02X%3$02X. %4$d %%"</string>
 </resources>

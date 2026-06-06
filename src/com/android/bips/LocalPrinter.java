@@ -138,6 +138,9 @@ class LocalPrinter implements CapabilitiesCache.OnLocalPrinterCapabilities {
         if (capabilities == null) {
             if (DEBUG) Log.d(TAG, "No capabilities so removing printer " + this);
             mSession.removePrinters(Collections.singletonList(mPrinterId));
+        } else if ("F".equalsIgnoreCase(capabilities.printWfds)) {
+            if (DEBUG) Log.d(TAG, "print_wfds is F hence removing printer " + this);
+            mSession.removePrinters(Collections.singletonList(mPrinterId));
         } else {
             mCapabilities = capabilities;
             mSession.handlePrinter(this);
@@ -242,6 +245,21 @@ class LocalPrinter implements CapabilitiesCache.OnLocalPrinterCapabilities {
     /** Return the UUID for this printer if it is known */
     public Uri getUuid() {
         return mDiscoveredPrinter.uuid;
+    }
+
+    /** Return whether or not this printer is an IPP or IPPS printer */
+    public boolean isIpp() {
+        return mDiscoveredPrinter.isIpp();
+    }
+
+    /** Return whether or not this printer was manually added */
+    public boolean isManual() {
+        return mDiscoveredPrinter.isManual;
+    }
+
+    /** Return whether or not this printer is P2P */
+    public boolean isP2p() {
+        return P2pUtils.isP2p(mDiscoveredPrinter);
     }
 
     @Override

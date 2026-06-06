@@ -20,6 +20,7 @@
 #include <math.h>
 #include "ipphelper.h"
 #include "wprint_debug.h"
+#include "com_android_bips_flags.h"
 
 #include "plugins/media.h"
 
@@ -308,10 +309,15 @@ static ipp_t *_fill_job(int ipp_op, char *printer_uri, const wprint_job_params_t
 
     if (printer_caps->jobPagesPerSetSupported && job_params->job_pages_per_set > 0) {
         unsigned int job_pages_per_set = job_params->job_pages_per_set;
-        if (strcmp(job_params->print_format, PRINT_FORMAT_PCLM) == 0
-            && wprintBlankPageForPclm(job_params, printer_caps)) {
-            job_pages_per_set++;
-            LOGD("_fill_job: incremented job_pages_per_set: %d", job_pages_per_set);
+        if ((strcmp(job_params->print_format, PRINT_FORMAT_PCLM) == 0) ||
+            (strcmp(job_params->print_format, PRINT_FORMAT_PWG) == 0)) {
+            bool need_blank_page = strcmp(job_params->print_format, PRINT_FORMAT_PCLM) == 0
+                                   ? wprintBlankPageForPclm(job_params, printer_caps)
+                                   : wprintBlankPageForPwg(job_params, printer_caps);
+            if (need_blank_page) {
+                job_pages_per_set++;
+                LOGD("_fill_job: incremented job_pages_per_set: %d", job_pages_per_set);
+            }
         }
         ippAddInteger(request, IPP_TAG_JOB, IPP_TAG_INTEGER, "job-pages-per-set",
                 job_pages_per_set);
@@ -342,6 +348,12 @@ static ipp_t *_fill_job(int ipp_op, char *printer_uri, const wprint_job_params_t
     } else {
         ippAddString(request, IPP_TAG_JOB, IPP_TAG_KEYWORD, IPP_OUTPUT_MODE_TAG, NULL,
                 IPP_OUTPUT_MODE_COLOR);
+    }
+
+    if ((!strcmp(job_params->print_format, PRINT_FORMAT_PDF)) && (job_params->num_copies > 1) &&
+        printer_caps->supportsCollate) {
+        ippAddString(request, IPP_TAG_JOB, IPP_TAG_KEYWORD, "multiple-document-handling", NULL,
+                     "separate-documents-collated-copies");
     }
 
     if (is_2_0_capable) {

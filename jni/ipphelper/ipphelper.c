@@ -295,7 +295,8 @@ ipp_status_t get_PrinterState(http_t *http, char *printer_uri,
 
     // Requested printer attributes
     static const char *pattrs[] = {"printer-make-and-model", "printer-state",
-            "printer-state-message", "printer-state-reasons"};
+                                   "printer-state-message", "printer-state-reasons",
+                                   "printer-is-accepting-jobs"};
 
     ipp_t *request = NULL;
     ipp_t *response = NULL;
@@ -326,9 +327,20 @@ ipp_status_t get_PrinterState(http_t *http, char *printer_uri,
         LOGE("get_PrinterState(): response is null: ipp_status %d", ipp_status);
         printer_state_dyn->printer_status = PRINT_STATUS_UNABLE_TO_CONNECT;
         printer_state_dyn->printer_reasons[0] = PRINT_STATUS_UNABLE_TO_CONNECT;
+        printer_state_dyn->printer_is_accepting_jobs = 0;
     } else {
         ipp_status = cupsLastError();
         LOGD("ipp CUPS last ERROR: %d, %s", ipp_status, ippErrorString(ipp_status));
+        ipp_attribute_t *attrptr;
+        if ((attrptr = ippFindAttribute(response, "printer-is-accepting-jobs",
+                                        IPP_TAG_BOOLEAN)) == NULL) {
+            printer_state_dyn->printer_is_accepting_jobs = 1;  // Assume true if not present
+            LOGD("get_PrinterState(): printer-is-accepting-jobs not found, assume true");
+        } else {
+            printer_state_dyn->printer_is_accepting_jobs = ippGetBoolean(attrptr, 0);
+            LOGD("get_PrinterState(): printer-is-accepting-jobs %u",
+                 printer_state_dyn->printer_is_accepting_jobs);
+        }
         get_PrinterStateReason(response, printer_state, printer_state_dyn);
         LOGD("get_PrinterState(): printer_state_dyn->printer_status: %d",
                 printer_state_dyn->printer_status);
@@ -1005,6 +1017,9 @@ static void addMediaIfNotDuplicate(
         int *sizes_idx,
         media_supported_t *media_supported,
         media_size_t media_size) {
+    if (sizes_idx == NULL || *sizes_idx >= PAGE_STATUS_MAX) {
+      return;
+    }
     if (idx >= 0) {
         // Check if we've already added this media size to the supported list
         bool isDuplicate = false;
@@ -1129,18 +1144,16 @@ void parse_getMediaSupported(
     if (sizes_idx > 0) {
         strlcpy(capabilities->mediaDefault, mapDFMediaToIPPKeyword(media_supported->media_size[0]),
                     sizeof(capabilities->mediaDefault));
-        if (com_android_bips_flags_printer_info_details()) {
-            capabilities->numSupportedMediaReadySizes = sizes_idx;
-            for (i = 0; i < sizes_idx; i++) {
-                capabilities->supportedMediaReadySizes[i] = media_supported->media_size[i];
-            }
+        capabilities->numSupportedMediaReadySizes = sizes_idx;
+        for (i = 0; i < sizes_idx; i++) {
+            capabilities->supportedMediaReadySizes[i] = media_supported->media_size[i];
         }
     }
 
     // Append media-supported. media is de-duplicated later in java
     if ((attrptr = ippFindAttribute(response, "media-supported", IPP_TAG_KEYWORD)) != NULL) {
         LOGD("media-supported  found; number of values %d", ippGetCount(attrptr));
-        for (i = 0; i < ippGetCount(attrptr); i++) {
+        for (i = 0; i < ippGetCount(attrptr) && sizes_idx < PAGE_STATUS_MAX; i++) {
             idx = ipp_find_media_size(ippGetString(attrptr, i, NULL), &media_sizeTemp);
 
             // Modified since anytime the find media size returned 0 it could either mean
@@ -1283,19 +1296,22 @@ void parse_printerAttributes(ipp_t *response, printer_capabilities_t *capabiliti
                 sizeof(capabilities->location));
     }
 
-    if (com_android_bips_flags_printer_info_details()) {
-        capabilities->num_printer_icons = 0;
-        if ((attrptr = ippFindAttribute(response, "printer-icons", IPP_TAG_URI)) != NULL) {
-            for (i = 0; i < ippGetCount(attrptr) && i < MAX_PRINTER_ICONS_SUPPORTED; i++) {
-                capabilities->num_printer_icons++;
-                LOGD("parse_printerAttributes printer-icons[%d]: %s", i,
-                     ippGetString(attrptr, i, NULL));
-                strlcpy(capabilities->printer_icons[i], ippGetString(attrptr, i, NULL),
-                        sizeof(capabilities->printer_icons[i]));
-            }
-        } else {
-            LOGD("printer-icons not found");
+    capabilities->num_printer_icons = 0;
+    if ((attrptr = ippFindAttribute(response, "printer-icons", IPP_TAG_URI)) != NULL) {
+        for (i = 0; i < ippGetCount(attrptr) && i < MAX_PRINTER_ICONS_SUPPORTED; i++) {
+            capabilities->num_printer_icons++;
+            LOGD("parse_printerAttributes printer-icons[%d]: %s", i,
+                 ippGetString(attrptr, i, NULL));
+            strlcpy(capabilities->printer_icons[i], ippGetString(attrptr, i, NULL),
+                    sizeof(capabilities->printer_icons[i]));
         }
+    } else {
+        LOGD("printer-icons not found");
+    }
+
+    if ((attrptr = ippFindAttribute(response, "print_wfds", IPP_TAG_TEXT)) != NULL) {
+        strlcpy(capabilities->print_wfds, ippGetString(attrptr, 0, NULL),
+                sizeof(capabilities->print_wfds));
     }
 
     if ((attrptr = ippFindAttribute(response, "media-default", IPP_TAG_KEYWORD)) != NULL
@@ -1520,14 +1536,14 @@ void parse_printerAttributes(ipp_t *response, printer_capabilities_t *capabiliti
         LOGD("pclm-compression-method-preferred=%s", ippGetString(attrptr, 0, NULL));
     }
 
-    // is device able to rotate back page for duplex jobs? (assume PCLM and PWG are similar)
-    capabilities->canRotateDuplexBackPage = 0;
-    if ((attrptr = ippFindAttribute(response, "pclm-raster-back-side", IPP_TAG_KEYWORD)) == NULL) {
-        attrptr = ippFindAttribute(response, "pwg-raster-document-sheet-back", IPP_TAG_KEYWORD);
+    // can printer rotate back page for duplex jobs? (assume PWG and PCLm are similar)
+    capabilities->canRotateDuplexBackPage = 1;
+    if ((attrptr = ippFindAttribute(response, "pwg-raster-document-sheet-back", IPP_TAG_KEYWORD)) == NULL) {
+        attrptr = ippFindAttribute(response, "pclm-raster-back-side", IPP_TAG_KEYWORD);
     }
-    if (attrptr != NULL && strcmp(ippGetString(attrptr, 0, NULL), "rotated") != 0) {
-        LOGD("Device can rotate back page for duplex jobs.");
-        capabilities->canRotateDuplexBackPage = 1;
+    if (attrptr != NULL && strcmp(ippGetString(attrptr, 0, NULL), "rotated") == 0) {
+        LOGD("Device needs print client to rotate the back side page for duplex jobs.");
+        capabilities->canRotateDuplexBackPage = 0;
     }
 
     // look for full-bleed supported by looking for 0 on all margins
@@ -1589,19 +1605,52 @@ void parse_printerAttributes(ipp_t *response, printer_capabilities_t *capabiliti
         capabilities->inkjet = 1;
     }
 
-    // determine if device prints pages face-down
     capabilities->faceDownTray = 1;
-    if ((attrptr = ippFindAttribute(response, "output-bin-supported", IPP_TAG_KEYWORD)) != NULL) {
-        if (strstr(ippGetString(attrptr, 0, NULL), "face-up") != NULL) {
-            capabilities->faceDownTray = 0;
+    ipp_attribute_t *bins_supported, *default_bin, *output_trays;
+    bins_supported = ippFindAttribute(response, "output-bin-supported", IPP_TAG_KEYWORD);
+    default_bin = ippFindAttribute(response, "output-bin-default", IPP_TAG_KEYWORD);
+    output_trays = ippFindAttribute(response, "printer-output-tray", IPP_TAG_STRING);
+    int default_bin_index = -1;
+
+    // Determine page order, logic as per
+    // https://ftp.pwg.org/pub/pwg/candidates/cs-ippnodriver20-20230301-5100.13.pdf Sec 6.6.10
+    if (default_bin && bins_supported && output_trays) {
+        const char* default_bin_value = ippGetString(default_bin, 0, NULL);
+        for (i = 0; i < ippGetCount(bins_supported); i++) {
+            if (strcmp(default_bin_value,
+                       ippGetString(bins_supported, i, NULL)) == 0) {
+                default_bin_index = i;
+                break;
+            }
         }
-    }
-    if ((attrptr = ippFindAttribute(response, "printer-output-tray", IPP_TAG_STRING)) != NULL) {
-        for (i = 0; i < ippGetCount(attrptr); i++) {
+        if (default_bin_index > -1) {
             int length = 0;
-            const char *tray_str = ippGetOctetString(attrptr, i, &length);
-            if (length > 0 && strnstr(tray_str, "faceUp", (size_t)length) != NULL) {
+            const char *default_bin_tray = ippGetOctetString(output_trays, default_bin_index,
+                                                             &length);
+            if (length > 0) {
+                LOGD("printer-output-tray properties at index %d : %s ",
+                     default_bin_index, default_bin_tray);
+                if (strnstr(default_bin_tray, "pagedelivery=faceUp",
+                            (size_t) length) != NULL) {
+                    capabilities->faceDownTray = 0;
+                }
+            }
+        }
+    } else {
+        if ((attrptr = ippFindAttribute(response, "output-bin-supported", IPP_TAG_KEYWORD)) !=
+            NULL) {
+            if (strstr(ippGetString(attrptr, 0, NULL), "face-up") != NULL) {
                 capabilities->faceDownTray = 0;
+            }
+        }
+        if ((attrptr = ippFindAttribute(response, "printer-output-tray", IPP_TAG_STRING)) != NULL) {
+            for (i = 0; i < ippGetCount(attrptr); i++) {
+                int length = 0;
+                const char *tray_str = ippGetOctetString(attrptr, i, &length);
+                if (length > 0 &&
+                    strnstr(tray_str, "faceUp", (size_t) length) != NULL) {
+                    capabilities->faceDownTray = 0;
+                }
             }
         }
     }
@@ -1653,10 +1702,8 @@ void parse_printerAttributes(ipp_t *response, printer_capabilities_t *capabiliti
     float certVersion = 0.0;
     if ((attrptr = ippFindAttribute(response, "mopria-certified", IPP_TAG_TEXT)) != NULL ||
         (attrptr = ippFindAttribute(response, "mopria_certified", IPP_TAG_TEXT)) != NULL) {
-        if (com_android_bips_flags_printer_info_details()) {
-            strlcpy(capabilities->certification, ippGetString(attrptr, 0, NULL),
-                    sizeof(capabilities->certification));
-        }
+        strlcpy(capabilities->certification, ippGetString(attrptr, 0, NULL),
+                sizeof(capabilities->certification));
         certVersion = atof(ippGetString(attrptr, 0, NULL));
         LOGD("Mopria certified version: %f", certVersion);
     }
@@ -1664,84 +1711,93 @@ void parse_printerAttributes(ipp_t *response, printer_capabilities_t *capabiliti
         capabilities->jobPagesPerSetSupported = 0;
     }
 
-    if (com_android_bips_flags_printer_info_details()) {
-        ipp_attribute_t *marker_levels_attrptr, *marker_types_attrptr, *marker_names_attrptr,
-                *marker_colors_attrptr, *marker_low_levels_attrptr, *marker_high_levels_attrptr;
-        marker_levels_attrptr = ippFindAttribute(response, "marker-levels", IPP_TAG_INTEGER);
-        marker_types_attrptr = ippFindAttribute(response, "marker-types", IPP_TAG_KEYWORD);
-        marker_names_attrptr = ippFindAttribute(response, "marker-names", IPP_TAG_NAME);
-        marker_colors_attrptr = ippFindAttribute(response, "marker-colors", IPP_TAG_NAME);
-        marker_low_levels_attrptr = ippFindAttribute(response, "marker-low-levels",
-                                                     IPP_TAG_INTEGER);
-        marker_high_levels_attrptr = ippFindAttribute(response, "marker-high-levels",
-                                                      IPP_TAG_INTEGER);
+    ipp_attribute_t *marker_levels_attrptr, *marker_types_attrptr, *marker_names_attrptr,
+            *marker_colors_attrptr, *marker_low_levels_attrptr, *marker_high_levels_attrptr;
+    marker_levels_attrptr = ippFindAttribute(response, "marker-levels", IPP_TAG_INTEGER);
+    marker_types_attrptr = ippFindAttribute(response, "marker-types", IPP_TAG_KEYWORD);
+    marker_names_attrptr = ippFindAttribute(response, "marker-names", IPP_TAG_NAME);
+    marker_colors_attrptr = ippFindAttribute(response, "marker-colors", IPP_TAG_NAME);
+    marker_low_levels_attrptr = ippFindAttribute(response, "marker-low-levels",
+                                                 IPP_TAG_INTEGER);
+    marker_high_levels_attrptr = ippFindAttribute(response, "marker-high-levels",
+                                                  IPP_TAG_INTEGER);
 
-        bool has_markers = (((marker_levels_attrptr) != NULL) &&
-                            ((marker_types_attrptr) != NULL) &&
-                            ((marker_names_attrptr) != NULL) &&
-                            ((marker_colors_attrptr) != NULL) &&
-                            ((marker_low_levels_attrptr) != NULL) &&
-                            ((marker_high_levels_attrptr) != NULL));
+    bool has_markers = (((marker_levels_attrptr) != NULL) &&
+                        ((marker_types_attrptr) != NULL) &&
+                        ((marker_names_attrptr) != NULL) &&
+                        ((marker_colors_attrptr) != NULL) &&
+                        ((marker_low_levels_attrptr) != NULL) &&
+                        ((marker_high_levels_attrptr) != NULL));
 
-        if (has_markers) {
-            int marker_levels_count = MIN(MAX_MARKER, ippGetCount(marker_levels_attrptr));
-            int marker_types_count = MIN(MAX_MARKER, ippGetCount(marker_types_attrptr));
-            int marker_names_count = MIN(MAX_MARKER, ippGetCount(marker_names_attrptr));
-            int marker_colors_count = MIN(MAX_MARKER, ippGetCount(marker_colors_attrptr));
-            int marker_low_levels_count = MIN(MAX_MARKER, ippGetCount(marker_low_levels_attrptr));
-            int marker_high_levels_count = MIN(MAX_MARKER, ippGetCount(marker_high_levels_attrptr));
+    if (has_markers) {
+        int marker_levels_count = MIN(MAX_MARKER, ippGetCount(marker_levels_attrptr));
+        int marker_types_count = MIN(MAX_MARKER, ippGetCount(marker_types_attrptr));
+        int marker_names_count = MIN(MAX_MARKER, ippGetCount(marker_names_attrptr));
+        int marker_colors_count = MIN(MAX_MARKER, ippGetCount(marker_colors_attrptr));
+        int marker_low_levels_count = MIN(MAX_MARKER, ippGetCount(marker_low_levels_attrptr));
+        int marker_high_levels_count = MIN(MAX_MARKER, ippGetCount(marker_high_levels_attrptr));
 
-            LOGD("DPS Marker has_markers=true,  Count of levels=%d , Count of types=%d, "
-                 "Count of names=%d, Count of  colors=%d, Count of lowlevels=%d, Count of highlevel=%d",
-                 marker_levels_count, marker_types_count, marker_names_count, marker_colors_count,
-                 marker_low_levels_count, marker_high_levels_count);
+        LOGD("DPS Marker has_markers=true,  Count of levels=%d , Count of types=%d, "
+             "Count of names=%d, Count of  colors=%d, Count of lowlevels=%d, Count of highlevel=%d",
+             marker_levels_count, marker_types_count, marker_names_count, marker_colors_count,
+             marker_low_levels_count, marker_high_levels_count);
 
-            if (marker_levels_count == marker_types_count &&
-                marker_types_count == marker_names_count &&
-                marker_names_count == marker_colors_count &&
-                marker_colors_count == marker_low_levels_count &&
-                marker_low_levels_count == marker_high_levels_count) {
-                capabilities->marker_levels_count = marker_levels_count;
+        if (marker_levels_count == marker_types_count &&
+            marker_types_count == marker_names_count &&
+            marker_names_count == marker_colors_count &&
+            marker_colors_count == marker_low_levels_count &&
+            marker_low_levels_count == marker_high_levels_count) {
+            capabilities->marker_levels_count = marker_levels_count;
 
-                for (i = 0; i < marker_levels_count; i++) {
-                    capabilities->marker_levels[i] = ippGetInteger(marker_levels_attrptr, i);
-                    LOGD("%d  DPS Marker marker-levels=%d", i, capabilities->marker_levels[i]);
-                }
+            for (i = 0; i < marker_levels_count; i++) {
+                capabilities->marker_levels[i] = ippGetInteger(marker_levels_attrptr, i);
+                LOGD("%d  DPS Marker marker-levels=%d", i, capabilities->marker_levels[i]);
+            }
 
-                for (i = 0; i < marker_types_count; i++) {
-                    strlcpy(capabilities->marker_types[i],
-                            ippGetString(marker_types_attrptr, i, NULL),
-                            sizeof(capabilities->marker_types[i]));
-                    LOGD("%d  DPS Marker marker-types=%s", i, capabilities->marker_types[i]);
-                }
+            for (i = 0; i < marker_types_count; i++) {
+                strlcpy(capabilities->marker_types[i],
+                        ippGetString(marker_types_attrptr, i, NULL),
+                        sizeof(capabilities->marker_types[i]));
+                LOGD("%d  DPS Marker marker-types=%s", i, capabilities->marker_types[i]);
+            }
 
-                for (i = 0; i < marker_names_count; i++) {
-                    strlcpy(capabilities->marker_names[i],
-                            ippGetString(marker_names_attrptr, i, NULL),
-                            sizeof(capabilities->marker_names[i]));
-                    LOGD("%d  DPS Marker marker-names=%s", i, capabilities->marker_names[i]);
-                }
+            for (i = 0; i < marker_names_count; i++) {
+                strlcpy(capabilities->marker_names[i],
+                        ippGetString(marker_names_attrptr, i, NULL),
+                        sizeof(capabilities->marker_names[i]));
+                LOGD("%d  DPS Marker marker-names=%s", i, capabilities->marker_names[i]);
+            }
 
-                for (i = 0; i < marker_colors_count; i++) {
-                    strlcpy(capabilities->marker_colors[i],
-                            ippGetString(marker_colors_attrptr, i, NULL),
-                            sizeof(capabilities->marker_colors[i]));
-                    LOGD("%d  DPS Marker marker-colors=%s", i, capabilities->marker_colors[i]);
-                }
+            for (i = 0; i < marker_colors_count; i++) {
+                strlcpy(capabilities->marker_colors[i],
+                        ippGetString(marker_colors_attrptr, i, NULL),
+                        sizeof(capabilities->marker_colors[i]));
+                LOGD("%d  DPS Marker marker-colors=%s", i, capabilities->marker_colors[i]);
+            }
 
-                for (i = 0; i < marker_low_levels_count; i++) {
-                    capabilities->marker_low_levels[i] = ippGetInteger(marker_low_levels_attrptr,
-                                                                       i);
-                    LOGD("%d  DPS Marker marker-low-levels=%d", i,
-                         capabilities->marker_low_levels[i]);
-                }
+            for (i = 0; i < marker_low_levels_count; i++) {
+                capabilities->marker_low_levels[i] = ippGetInteger(marker_low_levels_attrptr,
+                                                                   i);
+                LOGD("%d  DPS Marker marker-low-levels=%d", i,
+                     capabilities->marker_low_levels[i]);
+            }
 
-                for (i = 0; i < marker_high_levels_count; i++) {
-                    capabilities->marker_high_levels[i] = ippGetInteger(marker_high_levels_attrptr,
-                                                                        i);
-                    LOGD("%d DPS Marker marker-high-levels=%d", i,
-                         capabilities->marker_high_levels[i]);
-                }
+            for (i = 0; i < marker_high_levels_count; i++) {
+                capabilities->marker_high_levels[i] = ippGetInteger(marker_high_levels_attrptr,
+                                                                    i);
+                LOGD("%d DPS Marker marker-high-levels=%d", i,
+                     capabilities->marker_high_levels[i]);
+            }
+        }
+    }
+
+    capabilities->supportsCollate = false;
+    if ((attrptr = ippFindAttribute(response, "multiple-document-handling-supported",
+                                    IPP_TAG_KEYWORD)) != NULL) {
+        for (i = 0; i < ippGetCount(attrptr); i++) {
+            if (!strcmp("separate-documents-collated-copies", ippGetString(attrptr, i, NULL))) {
+                capabilities->supportsCollate = true;
+                break;
             }
         }
     }
@@ -1809,6 +1865,7 @@ void debuglist_printerCapabilities(printer_capabilities_t *capabilities) {
     }
     LOGD("print_scaling_default: %s",capabilities->print_scaling_default);
     LOGD("jobPagesPerSetSupported: %d", capabilities->jobPagesPerSetSupported);
+    LOGD("print_wfds: %s", capabilities->print_wfds);
 }
 
 void debuglist_printerStatus(printer_state_dyn_t *printer_state_dyn) {

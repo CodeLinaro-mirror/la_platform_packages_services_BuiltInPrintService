@@ -56,6 +56,7 @@ class LocalPrintJob implements MdnsDiscovery.Listener, ConnectionListener,
     private static final boolean DEBUG = false;
     private static final String IPP_SCHEME = "ipp";
     private static final String IPPS_SCHEME = "ipps";
+    private static final int DEFAULT_PORT_IPP = 631;
     private static final String SHARE_TO_PRINT = "SP";
     private static final String DIRECT_PRINT = "DP";
 
@@ -268,10 +269,11 @@ class LocalPrintJob implements MdnsDiscovery.Listener, ConnectionListener,
     private void deliver() {
         // Upgrade to IPPS if necessary
         Uri newUri = Uri.parse(mCapabilities.path);
-        if (IPPS_SCHEME.equals(newUri.getScheme()) && newUri.getPort() > 0 &&
+        int newPort = newUri.getPort() == -1 ? DEFAULT_PORT_IPP : newUri.getPort();
+        if (IPPS_SCHEME.equals(newUri.getScheme()) && newPort > 0 &&
             IPP_SCHEME.equals(mPath.getScheme())) {
             mPath = mPath.buildUpon().scheme(IPPS_SCHEME).encodedAuthority(mPath.getHost() +
-                ":" + newUri.getPort()).build();
+                ":" + newPort).build();
         }
 
         if (DEBUG) Log.d(TAG, "deliver() to " + mPath);
@@ -323,7 +325,7 @@ class LocalPrintJob implements MdnsDiscovery.Listener, ConnectionListener,
         final Optional<LocalJobParams> params = mBackend.getFinalizedJobParams();
         // See MEDIA_UNKNOWN in jni/include/wprint_df_types.h
         final int mediaTypeUnknown = 99;
-        final int mediaType = (params.isEmpty()) ? mediaTypeUnknown : params.get().media_size;
+        final int mediaType = (params.isEmpty()) ? mediaTypeUnknown : params.get().media_type;
         StatsAsyncLogger.INSTANCE.PrintJob(mCapabilities.makeAndModel,
                                            isSecure,
                                            origin,
@@ -380,7 +382,11 @@ class LocalPrintJob implements MdnsDiscovery.Listener, ConnectionListener,
                     default:
                         // Job failed
                         reportPrintJob(BackendConstants.JOB_DONE_ERROR);
-                        finish(false, null);
+                        String errorMessage =
+                                (jobStatus.getBlockedReasonId() > 0)
+                                        ? mPrintService.getString(jobStatus.getBlockedReasonId())
+                                        : null;
+                        finish(false, errorMessage);
                         bundle.putString(
                                 BackendConstants.PARAM_ERROR_MESSAGES,
                                 getStringifiedBlockedReasons());

@@ -206,9 +206,6 @@ typedef struct {
     bool accepts_app_version;
     bool accepts_os_name;
     bool accepts_os_version;
-
-    float source_width;
-    float source_height;
 } wprint_job_params_t;
 
 typedef struct wprint_connect_info_st wprint_connect_info_t;
@@ -262,7 +259,7 @@ typedef struct {
         wprint_job_state_t state;
         wprint_page_info_t page_info;
     } param;
-    unsigned int blocked_reasons;
+    unsigned long long blocked_reasons;
     int job_done_result;
     // Certificate received from printer, if any
     uint8 *certificate;
