@@ -28,7 +28,6 @@ import android.util.Log;
 import com.android.bips.discovery.ConnectionListener;
 import com.android.bips.discovery.DiscoveredPrinter;
 import com.android.bips.discovery.MdnsDiscovery;
-import com.android.bips.flags.Flags;
 import com.android.bips.ipp.Backend;
 import com.android.bips.ipp.CapabilitiesCache;
 import com.android.bips.ipp.CertificateStore;
@@ -290,9 +289,6 @@ class LocalPrintJob implements MdnsDiscovery.Listener, ConnectionListener,
     }
 
     private void reportPrintJob(String result) {
-        if (!Flags.printingTelemetry()) {
-            return;
-        }
         if (mCapabilities == null) {
             Log.e(TAG, "Final job state without defining printer's capabilities,"
                     + " this should never happen");

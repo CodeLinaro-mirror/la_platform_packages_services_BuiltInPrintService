@@ -45,7 +45,6 @@ import com.android.bips.discovery.MdnsDiscovery;
 import com.android.bips.discovery.MultiDiscovery;
 import com.android.bips.discovery.NsdResolveQueue;
 import com.android.bips.discovery.P2pDiscovery;
-import com.android.bips.flags.Flags;
 import com.android.bips.ipp.Backend;
 import com.android.bips.ipp.CapabilitiesCache;
 import com.android.bips.ipp.CertificateStore;
@@ -113,9 +112,7 @@ public class BuiltInPrintService extends PrintService {
             }
         }
         super.onCreate();
-        if (Flags.printingTelemetry()) {
-            StatsAsyncLogger.INSTANCE.startLogging();
-        }
+        StatsAsyncLogger.INSTANCE.startLogging();
         createNotificationChannel();
         mP2pPermissionManager = new P2pPermissionManager(this);
         mP2pPermissionManager.reset();
@@ -158,9 +155,7 @@ public class BuiltInPrintService extends PrintService {
         unlockWifi();
         sInstance = null;
         mMainHandler.removeCallbacksAndMessages(null);
-        if (Flags.printingTelemetry()) {
-            StatsAsyncLogger.INSTANCE.stopLogging();
-        }
+        StatsAsyncLogger.INSTANCE.stopLogging();
         super.onDestroy();
     }
 

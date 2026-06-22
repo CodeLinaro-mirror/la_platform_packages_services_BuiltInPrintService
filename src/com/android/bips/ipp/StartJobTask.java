@@ -37,7 +37,6 @@ import android.util.Log;
 import android.view.Gravity;
 
 import com.android.bips.ImagePrintActivity;
-import com.android.bips.flags.Flags;
 import com.android.bips.jni.BackendConstants;
 import com.android.bips.jni.LocalJobParams;
 import com.android.bips.jni.LocalPrinterCapabilities;
@@ -201,9 +200,7 @@ class StartJobTask extends AsyncTask<Void, Void, Integer> {
 
             // Finalize job parameters
             mBackend.nativeGetFinalJobParameters(mJobParams, mCapabilities);
-            if (Flags.printingTelemetry()) {
-                mBackend.onFinalizedJobParams(mJobParams);
-            }
+            mBackend.onFinalizedJobParams(mJobParams);
 
             if (isCancelled()) {
                 return Backend.ERROR_CANCEL;
