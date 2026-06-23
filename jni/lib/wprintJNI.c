@@ -23,7 +23,6 @@
 #include <bits/strcasecmp.h>
 #include <string.h>
 #include "../plugins/wprint_mupdf.h"
-#include "com_android_bips_flags.h"
 
 #define TAG "wprintJNI"
 
@@ -567,10 +566,8 @@ static void _initJNI(JNIEnv *env, jobject callbackReceiver, jstring fakeDir) {
             env, _LocalPrinterCapabilitiesClass, "uuid", "Ljava/lang/String;");
     _LocalPrinterCapabilitiesField__location = (*env)->GetFieldID(
             env, _LocalPrinterCapabilitiesClass, "location", "Ljava/lang/String;");
-    if (com_android_bips_flags_printing_telemetry()) {
-      _LocalPrinterCapabilitiesField__makeAndModel = (*env)->GetFieldID(
-            env, _LocalPrinterCapabilitiesClass, "makeAndModel", "Ljava/lang/String;");
-    }
+    _LocalPrinterCapabilitiesField__makeAndModel = (*env)->GetFieldID(
+          env, _LocalPrinterCapabilitiesClass, "makeAndModel", "Ljava/lang/String;");
     _LocalPrinterCapabilitiesField__duplex = (*env)->GetFieldID(
             env, _LocalPrinterCapabilitiesClass, "duplex", "Z");
     _LocalPrinterCapabilitiesField__borderless = (*env)->GetFieldID(
@@ -955,11 +952,9 @@ static int _convertPrinterCaps_to_Java(JNIEnv *env, jobject javaPrinterCaps,
             wprintPrinterCaps->location);
     stringToJava(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__print_wfds,
                  wprintPrinterCaps->print_wfds);
-    if (com_android_bips_flags_printing_telemetry()) {
-      stringToJava(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__makeAndModel,
-            // make represents make and model.
-            wprintPrinterCaps->make);
-    }
+    stringToJava(env, javaPrinterCaps, _LocalPrinterCapabilitiesField__makeAndModel,
+          // make represents make and model.
+          wprintPrinterCaps->make);
 
     jintArray intArray;
     int *intArrayPtr;
