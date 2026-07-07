@@ -82,6 +82,8 @@
 
 #define IO_PORT_FILE   0
 
+#define DEFAULT_MEDIA_TYPE "stationery"
+
 /*
  * The following macros allow for up to 8 bits (256) for spooled job id#s and
  * 24 bits (16 million) of a running sequence number to provide a reasonably
@@ -1858,7 +1860,7 @@ char *_get_print_format(const char *mime_type, const wprint_job_params_t *job_pa
 status_t wprintGetDefaultJobParams(wprint_job_params_t *job_params) {
     status_t result = ERROR;
     static const wprint_job_params_t _default_job_params = {.print_format = _DEFAULT_PRINT_FORMAT,
-            .pcl_type = _DEFAULT_PCL_TYPE, .media_size = US_LETTER, .media_type = MEDIA_PLAIN,
+            .pcl_type = _DEFAULT_PCL_TYPE, .media_size = US_LETTER, .media_type = DEFAULT_MEDIA_TYPE,
             .duplex = DUPLEX_MODE_NONE, .dry_time = DUPLEX_DRY_TIME_NORMAL,
             .color_space = COLOR_SPACE_COLOR, .media_tray = TRAY_SRC_AUTO_SELECT,
             .pixel_units = DEFAULT_RESOLUTION, .render_flags = 0, .num_copies =1,
@@ -1930,11 +1932,7 @@ status_t wprintGetFinalJobParams(wprint_job_params_t *job_params,
         job_params->num_copies = 1;
     }
 
-    // If printing photo and HIGH quality is supported, specify it.
-    if (strcasecmp(job_params->docCategory, "photo") == 0 && int_array_contains(
-            printer_cap->supportedQuality, printer_cap->numSupportedQuality, IPP_QUALITY_HIGH)) {
-        job_params->print_quality = IPP_QUALITY_HIGH;
-    } else if (int_array_contains(printer_cap->supportedQuality, printer_cap->numSupportedQuality,
+    if (int_array_contains(printer_cap->supportedQuality, printer_cap->numSupportedQuality,
             IPP_QUALITY_NORMAL)) {
         job_params->print_quality = IPP_QUALITY_NORMAL;
     } else {
