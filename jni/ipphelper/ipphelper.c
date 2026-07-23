@@ -24,7 +24,6 @@
 
 #include "ipp_print.h"
 #include "../plugins/media.h"
-#include "com_android_bips_flags.h"
 
 #define TAG "ipphelper"
 #define IPP_JOB_UNKNOWN ((ipp_jstate_t)(-1))
@@ -716,9 +715,6 @@ static const char * redact_attr_str(const char * attr_name, const char * attr_va
     return attr_val;
   }
   if (attr_val == NULL) {
-    return attr_val;
-  }
-  if (!com_android_bips_flags_enable_print_debug_option()) {
     return attr_val;
   }
   static const char * redacted = "REDACTED";

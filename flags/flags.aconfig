@@ -1,9 +1,0 @@
-package: "com.android.bips.flags"
-container: "system"
-
-flag {
-    name: "enable_print_debug_option"
-    namespace: "printing"
-    description: "Enable extra debug logging by checking a runtime system property."
-    bug: "397418860"
-}
