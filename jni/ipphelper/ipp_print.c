@@ -20,7 +20,6 @@
 #include <math.h>
 #include "ipphelper.h"
 #include "wprint_debug.h"
-#include "com_android_bips_flags.h"
 
 #include "plugins/media.h"
 
