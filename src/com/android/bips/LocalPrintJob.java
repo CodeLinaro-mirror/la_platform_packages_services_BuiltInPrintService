@@ -38,6 +38,7 @@ import com.android.bips.jni.LocalPrinterCapabilities;
 import com.android.bips.p2p.P2pPrinterConnection;
 import com.android.bips.p2p.P2pUtils;
 import com.android.bips.stats.StatsAsyncLogger;
+import com.android.bips.util.MediaTypeUtil;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -319,9 +320,8 @@ class LocalPrintJob implements MdnsDiscovery.Listener, ConnectionListener,
         // JobParams might not be finalized based on cancellation or
         // some failure interrupting the delivery of a job to a printer.
         final Optional<LocalJobParams> params = mBackend.getFinalizedJobParams();
-        // See MEDIA_UNKNOWN in jni/include/wprint_df_types.h
-        final int mediaTypeUnknown = 99;
-        final int mediaType = (params.isEmpty()) ? mediaTypeUnknown : params.get().media_type;
+        String mediaTypeStr = params.isEmpty() ? null : params.get().media_type;
+        final int mediaType = MediaTypeUtil.INSTANCE.getMediaTypeInt(mediaTypeStr);
         StatsAsyncLogger.INSTANCE.PrintJob(mCapabilities.makeAndModel,
                                            isSecure,
                                            origin,

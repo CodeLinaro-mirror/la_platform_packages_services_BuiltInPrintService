@@ -27,6 +27,7 @@ android_app {
     ],
     static_libs: [
         "androidx.core_core",
+        "bips_aconfig_flags_java_lib",
         "androidx.appcompat_appcompat",
         "androidx-constraintlayout_constraintlayout",
         "androidx.recyclerview_recyclerview",
@@ -45,7 +46,9 @@ android_app {
         "androidx.core_core-ktx",
         "statslog-builtinprintservice",
     ],
-
+    flags_packages: [
+        "bips_aconfig_flags",
+    ],
     resource_dirs: ["res"],
     sdk_version: "system_current",
     optimize: {

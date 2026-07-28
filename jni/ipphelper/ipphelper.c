@@ -1034,13 +1034,31 @@ static void addMediaIfNotDuplicate(
     }
 }
 
+static void addMediaColReady(printer_capabilities_t *capabilities,
+                             char *mediaType, media_size_t mediaSize) {
+    if (strlen(mediaType) != 0) {
+        if (capabilities->numMediaColReady >= MAX_MEDIA_COL_READY) {
+            LOGI("Hit MAX_MEDIA_COL_READY while adding type=%s size=%d", mediaType, mediaSize);
+            return;
+        }
+        LOGD("adding media-col-ready media type %s, size %d", mediaType, mediaSize);
+        capabilities->mediaColReady[capabilities->numMediaColReady].media_size = mediaSize;
+        strncpy(capabilities->mediaColReady[capabilities->numMediaColReady].media_type,
+                mediaType,
+                sizeof(capabilities->mediaColReady[capabilities->numMediaColReady].media_type) - 1);
+        capabilities->numMediaColReady++;
+    }
+}
+
 static void addRollSupportedSizes(
         unsigned int minWidth,
         unsigned int maxWidth,
         unsigned int minHeight,
         unsigned int maxHeight,
         media_supported_t *media_supported,
-        int *sizesIdx) {
+        int *sizesIdx,
+        printer_capabilities_t *capabilities,
+        char *mediaType) {
     // If a supported media size fits on the roll size, add it to the list
     for (int i = 0; i < SUPPORTED_MEDIA_SIZE_COUNT; i++) {
         if (SupportedMediaSizes[i].WidthInMicrometers / 10 >= minWidth
@@ -1048,6 +1066,7 @@ static void addRollSupportedSizes(
             && SupportedMediaSizes[i].HeightInMicrometers / 10 >= minHeight
             && SupportedMediaSizes[i].HeightInMicrometers / 10 <= maxHeight) {
             addMediaIfNotDuplicate(i, sizesIdx, media_supported, SupportedMediaSizes[i].media_size);
+            addMediaColReady(capabilities, mediaType, SupportedMediaSizes[i].media_size);
         }
     }
 }
@@ -1062,6 +1081,7 @@ void parse_getMediaSupported(
     LOGD(" Entered getMediaSupported");
 
     media_size_t media_sizeTemp;
+    char mediaType[MAX_MEDIA_TYPE_LENGTH];
     int idx = 0;
 
     // Check for media-col-ready first
@@ -1075,6 +1095,7 @@ void parse_getMediaSupported(
             media_ready_set_t mediaReadySet = {};
             int minHeight = 0, maxHeight = 0;
             int minWidth = 0, maxWidth = 0;
+            memset(mediaType, 0, sizeof(mediaType));  // Zero per-iteration: avoids stale value
             for (attrptr2 = ippFirstAttribute(collection);
                  (attrptr2 != NULL);
                  attrptr2 = ippNextAttribute(collection)) {
@@ -1105,6 +1126,9 @@ void parse_getMediaSupported(
                     memset(mediaReadySet.media_tray_tag, 0, MAX_STRING + 1);
                     strncpy(mediaReadySet.media_tray_tag,
                             ippGetString(attrptr2, 0, NULL), MAX_STRING);
+                } else if (strcmp("media-type", ippGetName(attrptr2)) == 0) {
+                    strncpy(mediaType, ippGetString(attrptr2, 0, NULL),
+                            sizeof(mediaType) - 1);
                 }
             }
             if (minHeight > 0 && maxHeight > 0
@@ -1112,13 +1136,14 @@ void parse_getMediaSupported(
                 roll_supported = true;
                 // If the source is a roll, add supported sizes that would fit on the roll
                 addRollSupportedSizes(minWidth, maxWidth, minHeight, maxHeight,
-                                      media_supported, &sizes_idx);
+                                      media_supported, &sizes_idx, capabilities, mediaType);
             } else {
                 // Get the media size name from x and y dimensions
                 idx = getMediaSizeNameFromDimens(mediaReadySet.x_dimension,
                                                  mediaReadySet.y_dimension,
                                                  &media_sizeTemp);
                 addMediaIfNotDuplicate(idx, &sizes_idx, media_supported, media_sizeTemp);
+                addMediaColReady(capabilities, mediaType, media_sizeTemp);
             }
         }
     }
