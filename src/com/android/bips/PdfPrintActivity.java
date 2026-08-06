@@ -57,7 +57,7 @@ public class PdfPrintActivity extends Activity {
         super.onCreate(savedInstanceState);
         String action = getIntent().getAction();
         if (Intent.ACTION_SEND.equals(action)) {
-            mContentUri = getIntent().getParcelableExtra(Intent.EXTRA_STREAM);
+            mContentUri = getIntent().getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
         } else if (Intent.ACTION_VIEW.equals(action)) {
             mContentUri = getIntent().getData();
         }
